@@ -1,0 +1,47 @@
+{
+  "name": "omp-memory-lanes",
+  "version": "1.0.0",
+  "description": "Hermes-style curated memory lanes and auto-maintained project brief for omp (Oh My Pi)",
+  "type": "module",
+  "main": "./memory-lanes.js",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/sil4s11/omp-memory-lanes.git"
+  },
+  "homepage": "https://github.com/sil4s11/omp-memory-lanes#readme",
+  "bugs": {
+    "url": "https://github.com/sil4s11/omp-memory-lanes/issues"
+  },
+  "keywords": [
+    "omp",
+    "omp-plugin",
+    "oh-my-pi",
+    "pi-package",
+    "pi-extension",
+    "memory",
+    "hermes",
+    "coding-agent"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "files": [
+    "memory-lanes.js",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "test": "node --test test/memory-lanes.test.mjs"
+  },
+  "omp": {
+    "extensions": [
+      "./memory-lanes.js"
+    ]
+  },
+  "pi": {
+    "extensions": [
+      "./memory-lanes.js"
+    ]
+  }
+}
