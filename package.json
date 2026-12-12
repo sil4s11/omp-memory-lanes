@@ -1,6 +1,6 @@
 {
   "name": "omp-memory-lanes",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Hermes-style curated memory lanes and auto-maintained project brief for omp (Oh My Pi)",
   "type": "module",
   "main": "./memory-lanes.js",
@@ -28,6 +28,8 @@
   },
   "files": [
     "memory-lanes.js",
+    "agy-hook.mjs",
+    "mcp-server.mjs",
     "README.md",
     "LICENSE"
   ],

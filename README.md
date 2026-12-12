@@ -110,6 +110,44 @@ mnemopi:
   enhancedRecall: true
 ```
 
+## Sharing memory with Antigravity CLI (`agy`) or other MCP clients
+
+Because all memory lanes and project briefs are plain Markdown files with lock-safe atomic writes under `~/.omp/agent/`, this package also ships:
+
+- `agy-hook.mjs` — an Antigravity `SessionStart` hook that injects `<project-brief>` and `<memory-notes>` at startup.
+- `mcp-server.mjs` — a zero-dependency stdio MCP server exposing `memory`, `memory_read`, `memory_project_snapshot`, and `memory_write_brief`.
+
+Once installed in `omp` (`~/.omp/plugins/node_modules/omp-memory-lanes/`), configure `~/.gemini/config/hooks.json`:
+
+```json
+{
+  "omp-memory-lanes": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "node ~/.omp/plugins/node_modules/omp-memory-lanes/agy-hook.mjs",
+        "timeout": 10
+      }
+    ]
+  }
+}
+```
+
+And `~/.gemini/config/mcp_config.json`:
+
+```json
+{
+  "mcpServers": {
+    "omp-memory-lanes": {
+      "command": "node",
+      "args": ["/path/to/home/.omp/plugins/node_modules/omp-memory-lanes/mcp-server.mjs"]
+    }
+  }
+}
+```
+
+Both `omp` and `agy` will read and write the exact same memory files with lock protection and identical secret/injection guardrails.
+
 ## Requirements & testing
 
 - `omp` v19.5+ (uses `before_agent_start` system-prompt injection, `agent_end`, `session_before_compact`, and `ctx.runEphemeralTurn`).

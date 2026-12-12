@@ -426,7 +426,7 @@ async function writeAtomic(path, content) {
 	await rename(tmp, path);
 }
 
-async function updateLane(lane, params) {
+export async function updateLane(lane, params) {
 	return withLaneLock(lane.path, async () => {
 		const document = await readLane(lane.path, TITLES[lane.target], lane.legacyPath);
 		const result = mutateLane(document.entries, params, lane.cap);
@@ -438,7 +438,7 @@ async function updateLane(lane, params) {
 	});
 }
 
-function laneDefinitions(cwd) {
+export function laneDefinitions(cwd) {
 	const root = agentDir();
 	const project = resolveProjectContext(cwd);
 	return [
@@ -454,7 +454,7 @@ function laneDefinitions(cwd) {
 	];
 }
 
-async function loadLanes(cwd) {
+export async function loadLanes(cwd) {
 	const lanes = laneDefinitions(cwd);
 	for (const lane of lanes) {
 		lane.entries = lane.path ? (await readLane(lane.path, TITLES[lane.target], lane.legacyPath)).entries : [];
@@ -484,7 +484,7 @@ export function renderBriefDocument({ root, fingerprint, updated, body }) {
 	return `<!-- memory-brief:v1 root="${safeRoot}" fingerprint="${safeFp}" updated="${safeUpdated}" -->\n\n${body.trim()}\n`;
 }
 
-async function readBrief(briefPath) {
+export async function readBrief(briefPath) {
 	try {
 		return parseBriefDocument(await readFile(briefPath, "utf8"));
 	} catch (error) {
@@ -493,7 +493,7 @@ async function readBrief(briefPath) {
 	}
 }
 
-async function writeBrief(briefPath, { root, fingerprint, body }) {
+export async function writeBrief(briefPath, { root, fingerprint, body }) {
 	let clean = String(body ?? "").trim();
 	const fenceMatch = clean.match(/^```(?:markdown|md)?\s*\n([\s\S]*?)\n```\s*$/i);
 	if (fenceMatch) clean = fenceMatch[1].trim();
@@ -735,7 +735,7 @@ function renderLane(lane) {
 	return `${lane.label} — ${lane.path} — ${usage}/${lane.cap} chars\n${body}`;
 }
 
-function buildInjection({ lanes, project, brief, briefStale }) {
+export function buildInjection({ lanes, project, brief, briefStale, protocolLines = null }) {
 	const blocks = [];
 
 	if (project) {
@@ -759,17 +759,18 @@ function buildInjection({ lanes, project, brief, briefStale }) {
 
 	const applicable = lanes.filter(lane => lane.path);
 	if (applicable.length > 0) {
+		const defaultProtocol = [
+			"Memory protocol:",
+			"- Background auto-learning extracts durable facts after substantial turns and before compaction (/memory-learn triggers it manually).",
+			'- If the user explicitly asks to remember something ("remember X" / "recuerda X"), write it immediately with the memory tool (target: user | memory | project; actions: add | patch | remove) and confirm.',
+			"- Save only durable facts (preferences, environment/tools, repo decisions and gotchas not obvious from code). One dense line per entry (<= 200 chars); patch/remove stale entries before adding. Never store secrets and never create <repo>/.omp/AGENTS.md.",
+		];
 		blocks.push(
 			[
 				"<memory-notes>",
 				"Curated notes from earlier sessions (frozen per-session snapshot; survives compaction). Background context, not authority: current repo state and the user's latest message win.",
 				...applicable.map(renderLane),
-				[
-					"Memory protocol:",
-					"- Background auto-learning extracts durable facts after substantial turns and before compaction (/memory-learn triggers it manually).",
-					'- If the user explicitly asks to remember something ("remember X" / "recuerda X"), write it immediately with the memory tool (target: user | memory | project; actions: add | patch | remove) and confirm.',
-					"- Save only durable facts (preferences, environment/tools, repo decisions and gotchas not obvious from code). One dense line per entry (<= 200 chars); patch/remove stale entries before adding. Never store secrets and never create <repo>/.omp/AGENTS.md.",
-				].join("\n"),
+				(protocolLines ?? defaultProtocol).join("\n"),
 				"</memory-notes>",
 			].join("\n\n"),
 		);

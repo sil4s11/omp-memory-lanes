@@ -2,8 +2,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { mkdtemp, mkdir, writeFile, readFile, rm } from "node:fs/promises";
 import { existsSync } from "node:fs";
-import { join } from "node:path";
+import { join, dirname } from "node:path";
 import { tmpdir } from "node:os";
+import { fileURLToPath } from "node:url";
+import { spawn } from "node:child_process";
 import memoryLanes, {
 	CAPS,
 	mutateLane,
@@ -12,6 +14,8 @@ import memoryLanes, {
 	collectProjectSnapshot,
 	parseJsonObject,
 } from "../memory-lanes.js";
+
+const REPO_DIR = dirname(dirname(fileURLToPath(import.meta.url)));
 
 test("mutateLane enforces dedup, patch, remove, cap, and safety guardrails", () => {
 	assert.throws(
@@ -210,6 +214,100 @@ test("full extension lifecycle: auto-brief, frozen snapshot, autolearn, pre-comp
 	} finally {
 		if (prevAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
 		else process.env.PI_CODING_AGENT_DIR = prevAgentDir;
+		await rm(sandbox, { recursive: true, force: true });
+	}
+});
+
+function runNodeScript(scriptPath, stdinText, env) {
+	return new Promise((resolvePromise, rejectPromise) => {
+		const child = spawn(process.execPath, [scriptPath], { env: { ...process.env, ...env } });
+		let stdout = "";
+		let stderr = "";
+		child.stdout.on("data", chunk => {
+			stdout += chunk.toString("utf8");
+		});
+		child.stderr.on("data", chunk => {
+			stderr += chunk.toString("utf8");
+		});
+		child.on("error", rejectPromise);
+		child.on("close", code => resolvePromise({ code, stdout, stderr }));
+		child.stdin.end(stdinText);
+	});
+}
+
+test("mcp-server.mjs and agy-hook.mjs share read/write memory safely over stdio", async () => {
+	const sandbox = await mkdtemp(join(tmpdir(), "omp-memory-mcp-"));
+	const fakeAgentDir = join(sandbox, "agent");
+	const fakeRepo = join(sandbox, "shared-app");
+	const env = { PI_CODING_AGENT_DIR: fakeAgentDir };
+
+	try {
+		await mkdir(join(fakeRepo, ".git"), { recursive: true });
+		await writeFile(join(fakeRepo, "package.json"), JSON.stringify({ name: "shared-app", scripts: { dev: "vite" } }, null, 2));
+		await writeFile(join(fakeRepo, "README.md"), "# Shared App\nUsed by both omp and agy.");
+
+		// 1. Exercise MCP server over stdio JSON-RPC 2.0
+		const requests = [
+			{ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-03-26", clientInfo: { name: "test", version: "1.0" } } },
+			{ jsonrpc: "2.0", method: "notifications/initialized" },
+			{ jsonrpc: "2.0", id: 2, method: "tools/list" },
+			{ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "memory", arguments: { target: "project", action: "add", content: "Shared decision written by agy", cwd: fakeRepo } } },
+			{ jsonrpc: "2.0", id: 4, method: "tools/call", params: { name: "memory", arguments: { target: "project", action: "add", content: "Bad secret sk-proj-1234567890abcdefghijklmno", cwd: fakeRepo } } },
+			{ jsonrpc: "2.0", id: 5, method: "tools/call", params: { name: "memory_project_snapshot", arguments: { cwd: fakeRepo } } },
+			{
+				jsonrpc: "2.0",
+				id: 6,
+				method: "tools/call",
+				params: {
+					name: "memory_write_brief",
+					arguments: {
+						cwd: fakeRepo,
+						body: "## 1. Purpose and stack\nShared app using Vite.\n## 2. Commands\n- `npm run dev`\n## 3. Layout\n- `package.json`: manifest\n## 4. Architecture\nSPA.\n## 5. Conventions\nKeep clean.\n## 6. Verification\nBuild check.",
+					},
+				},
+			},
+			{ jsonrpc: "2.0", id: 7, method: "tools/call", params: { name: "memory_read", arguments: { cwd: fakeRepo } } },
+		];
+
+		const mcpRun = await runNodeScript(join(REPO_DIR, "mcp-server.mjs"), `${requests.map(r => JSON.stringify(r)).join("\n")}\n`, env);
+		assert.equal(mcpRun.code, 0, mcpRun.stderr);
+		const replies = mcpRun.stdout
+			.trim()
+			.split("\n")
+			.map(line => JSON.parse(line));
+		assert.equal(replies.length, 7);
+		assert.equal(replies[0].result.protocolVersion, "2025-03-26");
+		assert.deepEqual(
+			replies[1].result.tools.map(t => t.name),
+			["memory", "memory_read", "memory_project_snapshot", "memory_write_brief"],
+		);
+		assert.ok(!replies[2].result.isError);
+		assert.ok(replies[2].result.content[0].text.includes("Shared decision written by agy"));
+		assert.equal(replies[3].result.isError, true);
+		assert.match(replies[3].result.content[0].text, /secret/i);
+		assert.ok(replies[4].result.content[0].text.includes("Shared App"));
+		assert.ok(!replies[5].result.isError);
+		assert.ok(replies[6].result.content[0].text.includes("(fresh)"));
+		assert.ok(replies[6].result.content[0].text.includes("Shared decision written by agy"));
+
+		// 2. Exercise agy SessionStart hook
+		const hookPayload = JSON.stringify({
+			conversationId: "conv-1",
+			workspacePaths: [fakeRepo],
+			cwd: fakeRepo,
+			hookEventName: "SessionStart",
+		});
+		const hookRun = await runNodeScript(join(REPO_DIR, "agy-hook.mjs"), hookPayload, env);
+		assert.equal(hookRun.code, 0, hookRun.stderr);
+		const hookOut = JSON.parse(hookRun.stdout);
+		assert.deepEqual(Object.keys(hookOut), ["injectSteps"]);
+		assert.equal(hookOut.injectSteps.length, 1);
+		const injectedText = hookOut.injectSteps[0].systemMessage.systemMessage;
+		assert.ok(injectedText.includes("<project-brief"));
+		assert.ok(injectedText.includes("Shared app using Vite."));
+		assert.ok(injectedText.includes("Shared decision written by agy"));
+		assert.ok(injectedText.includes("omp-memory-lanes MCP server"));
+	} finally {
 		await rm(sandbox, { recursive: true, force: true });
 	}
 });
