@@ -152,7 +152,7 @@ const INJECTION_PATTERNS = [
 
 const INVISIBLE_UNICODE_RE = /[\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFEFF]/;
 
-const USER_MEMORY_CUE_RE =
+export const USER_MEMORY_CUE_RE =
 	/\b(recuerda|acu[eé]rdate|siempre|nunca|prefiero|no uses|en vez de|a partir de ahora|remember|always|never|prefer|don't use|from now on)\b/i;
 
 export function agentDir() {

@@ -114,7 +114,7 @@ mnemopi:
 
 Because all memory lanes and project briefs are plain Markdown files with lock-safe atomic writes under `~/.omp/agent/`, this package also ships:
 
-- `agy-hook.mjs` — an Antigravity `SessionStart` hook that injects `<project-brief>` and `<memory-notes>` at startup.
+- `agy-hook.mjs` — an Antigravity `SessionStart` + `Stop` hook that injects `<project-brief>` and `<memory-notes>` at startup and automatically nudges memory consolidation after substantial work, every 5 turns, or on user cues (loop-safe via `continuationActive`).
 - `mcp-server.mjs` — a zero-dependency stdio MCP server exposing `memory`, `memory_read`, `memory_project_snapshot`, and `memory_write_brief`.
 
 Once installed in `omp` (`~/.omp/plugins/node_modules/omp-memory-lanes/`), configure `~/.gemini/config/hooks.json`:
@@ -123,6 +123,13 @@ Once installed in `omp` (`~/.omp/plugins/node_modules/omp-memory-lanes/`), confi
 {
   "omp-memory-lanes": {
     "SessionStart": [
+      {
+        "type": "command",
+        "command": "node ~/.omp/plugins/node_modules/omp-memory-lanes/agy-hook.mjs",
+        "timeout": 10
+      }
+    ],
+    "Stop": [
       {
         "type": "command",
         "command": "node ~/.omp/plugins/node_modules/omp-memory-lanes/agy-hook.mjs",

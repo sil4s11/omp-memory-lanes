@@ -20,7 +20,7 @@ import {
 
 const SERVER_INFO = {
 	name: "omp-memory-lanes",
-	version: "1.1.0",
+	version: "1.2.0",
 };
 
 const SUPPORTED_VERSIONS = new Set(["2025-06-18", "2025-03-26", "2024-11-05"]);

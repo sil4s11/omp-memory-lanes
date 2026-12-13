@@ -307,6 +307,66 @@ test("mcp-server.mjs and agy-hook.mjs share read/write memory safely over stdio"
 		assert.ok(injectedText.includes("Shared app using Vite."));
 		assert.ok(injectedText.includes("Shared decision written by agy"));
 		assert.ok(injectedText.includes("omp-memory-lanes MCP server"));
+
+		// 3. Exercise agy Stop hook guards and nudge triggers
+		const artifactDir = join(sandbox, "artifacts");
+		const transcriptPath = join(sandbox, "transcript.jsonl");
+		await writeFile(transcriptPath, '{"step":"initial"}\n');
+
+		const runStop = extra =>
+			runNodeScript(
+				join(REPO_DIR, "agy-hook.mjs"),
+				JSON.stringify({
+					conversationId: "conv-1",
+					workspacePaths: [fakeRepo],
+					cwd: fakeRepo,
+					artifactDirectoryPath: artifactDir,
+					transcriptPath,
+					hookEventName: "Stop",
+					terminationReason: "NO_TOOL_CALL",
+					fullyIdle: true,
+					continuationActive: false,
+					executionNum: 1,
+					lastUserInput: "Quick question",
+					...extra,
+				}),
+				env,
+			);
+
+		// Trivial 1-step turn -> allow stop
+		let stopRes = JSON.parse((await runStop({})).stdout);
+		assert.equal(stopRes.decision, "allow");
+
+		// continuationActive=true -> always allow stop (never loops)
+		stopRes = JSON.parse((await runStop({ executionNum: 9, continuationActive: true })).stdout);
+		assert.equal(stopRes.decision, "allow");
+
+		// Canceled turn -> allow stop
+		stopRes = JSON.parse((await runStop({ executionNum: 9, terminationReason: "USER_CANCELED" })).stdout);
+		assert.equal(stopRes.decision, "allow");
+
+		// Substantial turn (executionNum >= 5) -> continue with memory check nudge
+		stopRes = JSON.parse((await runStop({ executionNum: 5 })).stdout);
+		assert.equal(stopRes.decision, "continue");
+		assert.ok(stopRes.reason.includes("omp-memory-lanes auto-learn"));
+		assert.ok(stopRes.reason.includes(fakeRepo));
+
+		// User cue ("recuerda...") -> continue with nudge
+		stopRes = JSON.parse((await runStop({ executionNum: 1, lastUserInput: "Recuerda que siempre usamos pnpm" })).stdout);
+		assert.equal(stopRes.decision, "continue");
+
+		// If transcript already shows MCP memory tool call -> allow stop
+		await writeFile(transcriptPath, '{"step":"initial"}\n{"tool":"mcp_omp-memory-lanes_memory"}\n');
+		stopRes = JSON.parse((await runStop({ executionNum: 8, lastUserInput: "Recuerda esto" })).stdout);
+		assert.equal(stopRes.decision, "allow");
+
+		// Periodic turn 5 nudge (4 trivial turns allow, 5th nudges)
+		for (let i = 0; i < 4; i += 1) {
+			stopRes = JSON.parse((await runStop({ executionNum: 1 })).stdout);
+			assert.equal(stopRes.decision, "allow");
+		}
+		stopRes = JSON.parse((await runStop({ executionNum: 1 })).stdout);
+		assert.equal(stopRes.decision, "continue");
 	} finally {
 		await rm(sandbox, { recursive: true, force: true });
 	}
